@@ -1,0 +1,489 @@
+// SmartMeal Austria - Zielmodell v0.1
+// Planung, keine fertige Flyway-Migration.
+// Alle Zeiten in UTC speichern; lokale Planung in Europe/Vienna.
+// Mengen und Beträge mit BigDecimal abbilden. Preise niemals von der KI erfinden.
+// Haushaltszugehörigkeit, Mengengrenzen, Preisgültigkeit und Rollen serverseitig
+// validieren; weitere CHECK-Constraints in den Flyway-Migrationen ergänzen.
+
+Project SmartMeal {
+  database_type: 'PostgreSQL'
+  Note: 'Self-hosted meal planning, recipes, Austrian groceries, pantry and Home Assistant.'
+}
+
+Enum unit_type {
+  G
+  KG
+  ML
+  L
+  PIECE
+  TSP
+  TBSP
+  PINCH
+  PACK
+}
+
+Enum household_role {
+  OWNER
+  ADMIN
+  MEMBER
+}
+
+Enum meal_type {
+  BREAKFAST
+  LUNCH
+  DINNER
+  SNACK
+}
+
+Enum recipe_visibility {
+  PRIVATE
+  HOUSEHOLD
+  PUBLIC
+}
+
+Enum recipe_source {
+  MANUAL
+  IMPORTED
+  AI_GENERATED
+}
+
+Enum shopping_status {
+  OPEN
+  COMPLETED
+  ARCHIVED
+}
+
+Enum item_status {
+  OPEN
+  CHECKED
+}
+
+Enum allergen_presence {
+  CONTAINS
+  MAY_CONTAIN
+  UNKNOWN
+}
+
+Enum integration_type {
+  HOME_ASSISTANT
+  OLLAMA
+  PRICE_PROVIDER
+  RECIPE_PROVIDER
+}
+
+Enum import_status {
+  RUNNING
+  SUCCESS
+  PARTIAL
+  FAILED
+}
+
+// 1. Benutzer und Haushalte
+Table users {
+  id bigint [pk, increment]
+  email varchar(254) [not null, unique, note: 'Canonical lowercase email']
+  display_name varchar(100) [not null]
+  password_hash text [not null]
+  enabled boolean [not null, default: true]
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+}
+
+Table households {
+  id bigint [pk, increment]
+  name varchar(100) [not null]
+  weekly_budget decimal(12,2)
+  currency char(3) [not null, default: 'EUR']
+  default_servings int [not null, default: 2]
+  timezone varchar(60) [not null, default: 'Europe/Vienna']
+  country_code char(2) [not null, default: 'AT']
+  created_at timestamptz [not null, default: `now()`]
+}
+
+Table household_members {
+  household_id bigint [not null]
+  user_id bigint [not null]
+  role household_role [not null, default: 'MEMBER']
+  joined_at timestamptz [not null, default: `now()`]
+  indexes {
+    (household_id, user_id) [pk]
+    user_id
+  }
+}
+
+Table user_preferences {
+  user_id bigint [pk]
+  diet varchar(80)
+  max_cooking_minutes int
+  preferred_cuisines jsonb
+  excluded_ingredient_ids jsonb [note: 'Optional initial preference list; normalize into join table if needed']
+  locale varchar(20) [not null, default: 'de-AT']
+}
+
+Table refresh_tokens {
+  id uuid [pk]
+  user_id bigint [not null]
+  token_hash varchar(128) [not null, unique]
+  created_at timestamptz [not null, default: `now()`]
+  expires_at timestamptz [not null]
+  revoked_at timestamptz
+}
+
+Ref: household_members.household_id > households.id [delete: cascade]
+Ref: household_members.user_id > users.id [delete: cascade]
+Ref: users.id - user_preferences.user_id [delete: cascade]
+Ref: refresh_tokens.user_id > users.id [delete: cascade]
+
+// 2. Rezepte und Zutaten
+Table recipes {
+  id bigint [pk, increment]
+  created_by bigint
+  household_id bigint [note: 'Required for household visibility']
+  title varchar(150) [not null]
+  description text
+  servings int [not null]
+  preparation_time int [note: 'Minutes']
+  cooking_time int [note: 'Minutes']
+  image_url text
+  visibility recipe_visibility [not null, default: 'PRIVATE']
+  source recipe_source [not null, default: 'MANUAL']
+  source_url text
+  source_license varchar(120)
+  attribution text
+  reviewed boolean [not null, default: false]
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+}
+
+Table ingredients {
+  id bigint [pk, increment]
+  name varchar(100) [not null, unique]
+  category varchar(100)
+  default_unit unit_type [not null]
+  aliases jsonb [note: 'E.g. Kartoffeln, Erdaepfel']
+}
+
+Table recipe_ingredients {
+  id bigint [pk, increment]
+  recipe_id bigint [not null]
+  ingredient_id bigint [not null]
+  amount decimal(12,3) [not null]
+  unit unit_type [not null]
+  optional boolean [not null, default: false]
+  preparation_note text
+  indexes {
+    recipe_id
+    ingredient_id
+  }
+}
+
+Table recipe_steps {
+  id bigint [pk, increment]
+  recipe_id bigint [not null]
+  step_number int [not null]
+  instruction text [not null]
+  duration_seconds int
+  indexes {
+    (recipe_id, step_number) [unique]
+  }
+}
+
+Table categories {
+  id bigint [pk, increment]
+  name varchar(100) [not null, unique]
+}
+
+Table recipe_categories {
+  recipe_id bigint [not null]
+  category_id bigint [not null]
+  indexes {
+    (recipe_id, category_id) [pk]
+  }
+}
+
+Table favorites {
+  user_id bigint [not null]
+  recipe_id bigint [not null]
+  created_at timestamptz [not null, default: `now()`]
+  indexes {
+    (user_id, recipe_id) [pk]
+  }
+}
+
+Ref: recipes.created_by > users.id [delete: set null]
+Ref: recipes.household_id > households.id
+Ref: recipe_ingredients.recipe_id > recipes.id [delete: cascade]
+Ref: recipe_ingredients.ingredient_id > ingredients.id
+Ref: recipe_steps.recipe_id > recipes.id [delete: cascade]
+Ref: recipe_categories.recipe_id > recipes.id [delete: cascade]
+Ref: recipe_categories.category_id > categories.id [delete: cascade]
+Ref: favorites.user_id > users.id [delete: cascade]
+Ref: favorites.recipe_id > recipes.id [delete: cascade]
+
+// 3. Allergene
+// Fehlende Zuordnungen sind keine Bestaetigung, dass ein Produkt allergenfrei ist.
+Table allergens {
+  id bigint [pk, increment]
+  code varchar(40) [not null, unique]
+  name varchar(100) [not null]
+}
+
+Table ingredient_allergens {
+  ingredient_id bigint [not null]
+  allergen_id bigint [not null]
+  presence allergen_presence [not null]
+  source text
+  verified_at timestamptz
+  indexes {
+    (ingredient_id, allergen_id) [pk]
+  }
+}
+
+Table user_allergens {
+  user_id bigint [not null]
+  allergen_id bigint [not null]
+  include_traces boolean [not null, default: true]
+  indexes {
+    (user_id, allergen_id) [pk]
+  }
+}
+
+Ref: ingredient_allergens.ingredient_id > ingredients.id [delete: cascade]
+Ref: ingredient_allergens.allergen_id > allergens.id
+Ref: user_allergens.user_id > users.id [delete: cascade]
+Ref: user_allergens.allergen_id > allergens.id
+
+// 4. Supermaerkte, Produkte und Preisverlauf
+Table supermarkets {
+  id bigint [pk, increment]
+  name varchar(100) [not null, unique]
+  website text
+  country_code char(2) [not null, default: 'AT']
+}
+
+Table stores {
+  id bigint [pk, increment]
+  supermarket_id bigint [not null]
+  external_store_id varchar(150)
+  street text
+  postal_code varchar(15)
+  city varchar(100)
+  country_code char(2) [not null, default: 'AT']
+  latitude decimal(9,6)
+  longitude decimal(9,6)
+  indexes {
+    (supermarket_id, external_store_id) [unique]
+  }
+}
+
+Table products {
+  id bigint [pk, increment]
+  supermarket_id bigint [not null]
+  external_product_id varchar(150) [not null]
+  barcode varchar(32) [note: 'String to retain leading zeros; may repeat across retailers']
+  name varchar(255) [not null]
+  brand varchar(120)
+  package_quantity decimal(12,3)
+  package_unit unit_type
+  product_url text
+  image_url text
+  allergen_information text
+  allergen_verified_at timestamptz
+  active boolean [not null, default: true]
+  updated_at timestamptz [not null, default: `now()`]
+  indexes {
+    (supermarket_id, external_product_id) [unique]
+    barcode
+  }
+}
+
+Table product_ingredients {
+  product_id bigint [not null]
+  ingredient_id bigint [not null]
+  confidence decimal(4,3) [note: '0..1; match confidence, not quantity']
+  verified boolean [not null, default: false]
+  indexes {
+    (product_id, ingredient_id) [pk]
+  }
+  Note: 'Mapping of recipe ingredient to purchasable product, not a declaration of product composition.'
+}
+
+Table product_prices {
+  id bigint [pk, increment]
+  product_id bigint [not null]
+  store_id bigint [note: 'NULL means chain-wide or unspecified branch; report coverage']
+  price decimal(12,2) [not null]
+  currency char(3) [not null, default: 'EUR']
+  price_basis_quantity decimal(12,3) [note: 'Non-null for variable-weight or explicitly unit-priced goods']
+  price_basis_unit unit_type
+  available boolean
+  recorded_at timestamptz [not null]
+  source_name varchar(100) [not null]
+  source_url text
+  indexes {
+    (product_id, recorded_at)
+    (store_id, recorded_at)
+  }
+}
+
+Table offers {
+  id bigint [pk, increment]
+  product_id bigint [not null]
+  store_id bigint
+  promotional_price decimal(12,2)
+  currency char(3) [not null, default: 'EUR']
+  valid_from timestamptz [not null]
+  valid_until timestamptz [not null]
+  conditions text
+  loyalty_required boolean [not null, default: false]
+  minimum_packages int
+  source_name varchar(100) [not null]
+  source_url text
+}
+
+Ref: stores.supermarket_id > supermarkets.id
+Ref: products.supermarket_id > supermarkets.id
+Ref: product_ingredients.product_id > products.id [delete: cascade]
+Ref: product_ingredients.ingredient_id > ingredients.id
+Ref: product_prices.product_id > products.id
+Ref: product_prices.store_id > stores.id
+Ref: offers.product_id > products.id
+Ref: offers.store_id > stores.id
+
+// 5. Wochenplanung
+Table meal_plans {
+  id bigint [pk, increment]
+  household_id bigint [not null]
+  created_by bigint
+  week_start date [not null]
+  budget decimal(12,2)
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+  indexes {
+    (household_id, week_start) [unique]
+  }
+}
+
+Table meal_plan_entries {
+  id bigint [pk, increment]
+  meal_plan_id bigint [not null]
+  recipe_id bigint
+  meal_date date [not null]
+  meal_type meal_type [not null]
+  title_override varchar(150)
+  servings int [not null]
+  locked boolean [not null, default: false]
+  leftover_from_id bigint
+  indexes {
+    (meal_plan_id, meal_date, meal_type) [unique]
+  }
+}
+
+Ref: meal_plans.household_id > households.id
+Ref: meal_plans.created_by > users.id [delete: set null]
+Ref: meal_plan_entries.meal_plan_id > meal_plans.id [delete: cascade]
+Ref: meal_plan_entries.recipe_id > recipes.id
+Ref: meal_plan_entries.leftover_from_id > meal_plan_entries.id [delete: set null]
+
+// 6. Einkaufsliste
+Table shopping_lists {
+  id bigint [pk, increment]
+  household_id bigint [not null]
+  meal_plan_id bigint
+  supermarket_id bigint
+  name varchar(120) [not null]
+  status shopping_status [not null, default: 'OPEN']
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+}
+
+Table shopping_list_items {
+  id uuid [pk, note: 'Stable ID for HA todo synchronization; generated by backend']
+  shopping_list_id bigint [not null]
+  ingredient_id bigint
+  product_id bigint
+  label varchar(255) [not null, note: 'Also supports manual entries without ingredient reference']
+  amount decimal(12,3)
+  unit unit_type
+  package_count int
+  estimated_price decimal(12,2) [note: 'Total for this entry; NULL when unknown']
+  price_observed_at timestamptz
+  status item_status [not null, default: 'OPEN']
+  checked_by bigint
+  checked_at timestamptz
+  position int [not null, default: 0]
+  version bigint [not null, default: 0, note: 'Optimistic locking']
+  updated_at timestamptz [not null, default: `now()`]
+  indexes {
+    (shopping_list_id, status)
+  }
+}
+
+Ref: shopping_lists.household_id > households.id
+Ref: shopping_lists.meal_plan_id > meal_plans.id [delete: set null]
+Ref: shopping_lists.supermarket_id > supermarkets.id [delete: set null]
+Ref: shopping_list_items.shopping_list_id > shopping_lists.id [delete: cascade]
+Ref: shopping_list_items.ingredient_id > ingredients.id
+Ref: shopping_list_items.product_id > products.id
+Ref: shopping_list_items.checked_by > users.id [delete: set null]
+
+// 7. Vorratsverwaltung
+Table inventory_items {
+  id bigint [pk, increment]
+  household_id bigint [not null]
+  ingredient_id bigint [not null]
+  product_id bigint
+  amount decimal(12,3) [not null]
+  unit unit_type [not null]
+  expiry_date date
+  location varchar(100)
+  updated_at timestamptz [not null, default: `now()`]
+  indexes {
+    (household_id, ingredient_id)
+    (household_id, expiry_date)
+  }
+}
+
+Ref: inventory_items.household_id > households.id
+Ref: inventory_items.ingredient_id > ingredients.id
+Ref: inventory_items.product_id > products.id
+
+// 8. Integrationen und Datenimport
+// HA uses the REST API and a scoped token; no second shopping database.
+Table integrations {
+  id bigint [pk, increment]
+  household_id bigint [note: 'NULL for server-wide integration']
+  type integration_type [not null]
+  name varchar(120) [not null]
+  base_url text [note: 'Admin-configured, validated URL; no embedded credentials']
+  enabled boolean [not null, default: true]
+  config jsonb [note: 'Non-secret settings only']
+  created_at timestamptz [not null, default: `now()`]
+}
+
+Table api_tokens {
+  id uuid [pk]
+  integration_id bigint [not null]
+  token_hash varchar(128) [not null, unique]
+  scopes jsonb [not null, note: 'E.g. shopping:read and shopping:write']
+  created_at timestamptz [not null, default: `now()`]
+  expires_at timestamptz
+  revoked_at timestamptz
+  last_used_at timestamptz
+}
+
+Table import_runs {
+  id bigint [pk, increment]
+  integration_id bigint [not null]
+  status import_status [not null, default: 'RUNNING']
+  started_at timestamptz [not null, default: `now()`]
+  finished_at timestamptz
+  records_received int [not null, default: 0]
+  records_imported int [not null, default: 0]
+  records_failed int [not null, default: 0]
+  error_summary text [note: 'Sanitized, without tokens or secrets']
+}
+
+Ref: integrations.household_id > households.id
+Ref: api_tokens.integration_id > integrations.id [delete: cascade]
+Ref: import_runs.integration_id > integrations.id
