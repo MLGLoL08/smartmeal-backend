@@ -5,7 +5,7 @@ services:
     environment:
       POSTGRES_DB: smartmeal
       POSTGRES_USER: smartmeal
-      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD fehlt}
     ports:
       - "127.0.0.1:5432:5432"
     volumes:
