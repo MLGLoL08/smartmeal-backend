@@ -61,6 +61,7 @@ public class Recipe {
 
     @Column(length = 120)
     private String sourceLicense;
+
     @Column(columnDefinition = "TEXT")
     private String attribution;
 
