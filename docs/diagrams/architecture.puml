@@ -1,0 +1,82 @@
+@startuml
+title SmartMeal | Backend-Architektur
+top to bottom direction
+skinparam componentStyle rectangle
+skinparam shadowing false
+skinparam roundcorner 12
+skinparam packageStyle rectangle
+
+actor "Benutzer" as User
+component "Flutter-App" as App <<geplant>>
+
+package "Spring Boot / Java 21" {
+  package "controller (geplant)" {
+    component RecipeController as RC
+    component IngredientController as IC
+  }
+  package "dto" {
+    component "Request-DTOs" as Req
+    component "Response-DTOs" as Res
+  }
+  package "service (in Arbeit)" {
+    component RecipeService as RS
+    component IngredientService as IS
+  }
+  package "mapper (MapStruct)" {
+    component RecipeMapper as RM
+    component RecipeIngredientMapper as RIM
+    component RecipeStepMapper as RSM
+    component IngredientMapper as IM
+  }
+  package "repository (Spring Data JPA)" {
+    component RecipeRepository as RR
+    component IngredientRepository as IR
+  }
+  package "entity" {
+    component Recipe as R
+    component RecipeIngredient as RI
+    component RecipeStep as ST
+    component Ingredient as I
+  }
+  component "Flyway" as F
+}
+database "PostgreSQL 17" as DB
+
+User --> App
+App --> RC : REST / JSON
+App --> IC : REST / JSON
+RC --> RS
+IC --> IS
+RC ..> Req : @Valid
+RC ..> Res
+IC ..> Req : @Valid
+IC ..> Res
+RS --> RR
+RS --> IR : Zutaten auflösen
+IS --> IR
+RS --> RM
+RS --> RIM
+RS --> RSM
+IS --> IM
+RM --> RIM : Response
+RM --> RSM : Response
+RIM --> IM : Response
+RM ..> Req
+RM ..> Res
+IM ..> Req
+IM ..> Res
+RR ..> R
+IR ..> I
+R -- RI : 1 : n
+R -- ST : 1 : n
+RI --> I : n : 1
+RR --> DB : Hibernate / JDBC
+IR --> DB : Hibernate / JDBC
+F --> DB : Migrationen
+
+legend bottom
+  Services und REST-Controller: Zielstruktur.
+  Flutter-App: geplant.
+  Entities, Repositories, DTOs und Mapper: nach bisher gezeigtem Stand.
+endlegend
+@enduml

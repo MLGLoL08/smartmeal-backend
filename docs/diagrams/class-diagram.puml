@@ -1,0 +1,218 @@
+@startuml
+title SmartMeal | Klassendiagramm der Rezeptverwaltung
+skinparam shadowing false
+skinparam classAttributeIconSize 0
+skinparam packageStyle rectangle
+hide empty members
+
+package "entity" {
+  class Recipe {
+    - id : Long
+    - title : String
+    - description : String
+    - servings : Integer
+    - preparationTime : Integer
+    - cookingTime : Integer
+    - imageUrl : String
+    - visibility : RecipeVisibility = PRIVATE
+    - source : RecipeSource = MANUAL
+    - sourceUrl : String
+    - sourceLicense : String
+    - attribution : String
+    - reviewed : boolean = false
+    - createdAt : Instant
+    - updatedAt : Instant
+    - ingredients : List<RecipeIngredient>
+    - steps : List<RecipeStep>
+    + addIngredient(ingredient : RecipeIngredient) : void
+    + removeIngredient(ingredient : RecipeIngredient) : void
+    + addStep(step : RecipeStep) : void
+    + removeStep(step : RecipeStep) : void
+  }
+  class Ingredient {
+    - id : Long
+    - name : String
+    - category : String
+    - defaultUnit : UnitType
+    - aliases : List<String>
+  }
+  class RecipeIngredient {
+    - id : Long
+    - recipe : Recipe
+    - ingredient : Ingredient
+    - amount : BigDecimal
+    - unit : UnitType
+    - optional : boolean
+    - preparationNote : String
+  }
+  class RecipeStep {
+    - id : Long
+    - recipe : Recipe
+    - stepNumber : Integer
+    - instruction : String
+    - durationSeconds : Integer
+  }
+}
+package "enums" {
+  enum RecipeVisibility {
+    PRIVATE
+    HOUSEHOLD
+    PUBLIC
+  }
+  enum RecipeSource {
+    MANUAL
+    IMPORTED
+    AI_GENERATED
+  }
+  enum UnitType {
+    G
+    KG
+    ML
+    L
+    PIECE
+    TSP
+    TBSP
+    PINCH
+    PACK
+  }
+}
+
+Recipe "1" *-- "0..*" RecipeIngredient : ingredients
+Recipe "1" *-- "0..*" RecipeStep : steps
+RecipeIngredient "0..*" --> "1" Ingredient : ingredient
+Recipe ..> RecipeVisibility
+Recipe ..> RecipeSource
+Ingredient ..> UnitType
+RecipeIngredient ..> UnitType
+
+note right of RecipeStep
+  UNIQUE(recipe_id, step_number)
+  Dauer in Sekunden
+end note
+note right of RecipeIngredient
+  amount: DECIMAL(12,3), > 0
+end note
+
+package "dto.request" {
+  class CreateRecipeRequest <<record>> {
+    title : String
+    description : String
+    servings : Integer
+    preparationTimeMinutes : Integer
+    cookingTimeMinutes : Integer
+    imageUrl : String
+    visibility : RecipeVisibility
+    ingredients : List<RecipeIngredientRequest>
+    steps : List<RecipeStepRequest>
+  }
+  class CreateIngredientRequest <<record>> {
+    name : String
+    category : String
+    defaultUnit : UnitType
+    aliases : List<String>
+  }
+  class RecipeIngredientRequest <<record>> {
+    ingredientId : Long
+    amount : BigDecimal
+    unit : UnitType
+    optional : boolean
+    preparationNote : String
+  }
+  class RecipeStepRequest <<record>> {
+    stepNumber : Integer
+    instruction : String
+    durationSeconds : Integer
+  }
+}
+CreateRecipeRequest "1" *-- "1..*" RecipeIngredientRequest
+CreateRecipeRequest "1" *-- "1..*" RecipeStepRequest
+
+package "dto.response" {
+  class RecipeResponse <<record>> {
+    id : Long
+    title : String
+    description : String
+    servings : Integer
+    preparationTimeMinutes : Integer
+    cookingTimeMinutes : Integer
+    imageUrl : String
+    visibility : RecipeVisibility
+    source : RecipeSource
+    sourceUrl : String
+    sourceLicense : String
+    attribution : String
+    reviewed : boolean
+    createdAt : Instant
+    updatedAt : Instant
+    ingredients : List<RecipeIngredientResponse>
+    steps : List<RecipeStepResponse>
+  }
+  class IngredientResponse <<record>> {
+    id : Long
+    name : String
+    category : String
+    defaultUnit : UnitType
+    aliases : List<String>
+  }
+  class RecipeIngredientResponse <<record>> {
+    id : Long
+    ingredient : IngredientResponse
+    amount : BigDecimal
+    unit : UnitType
+    optional : boolean
+    preparationNote : String
+  }
+  class RecipeStepResponse <<record>> {
+    id : Long
+    stepNumber : Integer
+    instruction : String
+    durationSeconds : Integer
+  }
+}
+RecipeResponse *-- "0..*" RecipeIngredientResponse
+RecipeResponse *-- "0..*" RecipeStepResponse
+RecipeIngredientResponse --> IngredientResponse
+
+package "mapper" {
+  interface IngredientMapper {
+    + toEntity(request : CreateIngredientRequest) : Ingredient
+    + toResponse(ingredient : Ingredient) : IngredientResponse
+  }
+  interface RecipeStepMapper {
+    + toEntity(request : RecipeStepRequest) : RecipeStep
+    + toResponse(step : RecipeStep) : RecipeStepResponse
+  }
+  interface RecipeIngredientMapper {
+    + toEntity(request : RecipeIngredientRequest) : RecipeIngredient
+    + toResponse(ingredient : RecipeIngredient) : RecipeIngredientResponse
+  }
+  interface RecipeMapper {
+    + toEntity(request : CreateRecipeRequest) : Recipe
+    + toResponse(recipe : Recipe) : RecipeResponse
+  }
+}
+RecipeMapper ..> RecipeIngredientMapper : uses
+RecipeMapper ..> RecipeStepMapper : uses
+RecipeIngredientMapper ..> IngredientMapper : uses
+RecipeMapper ..> Recipe
+RecipeStepMapper ..> RecipeStep
+RecipeIngredientMapper ..> RecipeIngredient
+IngredientMapper ..> Ingredient
+
+package "repository" {
+  interface "JpaRepository<Recipe, Long>" as JR
+  interface "JpaRepository<Ingredient, Long>" as JI
+  interface RecipeRepository
+  interface IngredientRepository
+  JR <|-- RecipeRepository
+  JI <|-- IngredientRepository
+}
+RecipeRepository ..> Recipe
+IngredientRepository ..> Ingredient
+
+legend bottom
+  Lombok-Getter und -Setter sind ausgeblendet.
+  Klassendiagramm nach den im Chat gezeigten Klassen;
+  Enum-Werte und Implementierungsstand im Repository ggf. abgleichen.
+endlegend
+@enduml

@@ -5,12 +5,18 @@ import at.smartmeal.backend.dto.response.IngredientResponse;
 import at.smartmeal.backend.entity.Ingredient;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
+import org.mapstruct.MappingTarget;
 
 @Mapper(componentModel = "spring")
 public interface IngredientMapper {
     @Mapping(target = "id", ignore = true)
     @Mapping(target = "aliases", defaultExpression = "java(new java.util.ArrayList<>())")
-    Ingredient toEnity(CreateIngredientRequest request);
+    Ingredient toEntity(CreateIngredientRequest request);
+
+    @Mapping(target = "id", ignore = true)
+    @Mapping(target = "aliases", defaultExpression = "java(new java.util.ArrayList<>())")
+    void updateEntity(CreateIngredientRequest request,
+                      @MappingTarget Ingredient ingredient);
 
     IngredientResponse toResponse(Ingredient ingredient);
 }

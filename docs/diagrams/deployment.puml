@@ -1,0 +1,70 @@
+@startuml
+title SmartMeal | Deployment (geplanter Homelab-Aufbau)
+skinparam shadowing false
+skinparam componentStyle rectangle
+
+node "Smartphone" as Phone {
+  artifact "Flutter-App\niOS / Android" as App
+}
+
+node "MacBook (Entwicklung)" as Mac {
+  artifact "IntelliJ / Gradle / Java 21" as IDE
+  node "Colima / Docker" as DevDocker {
+    database "PostgreSQL 17\nEntwicklungsdaten" as DevDB
+    storage "postgres_data (dev)" as DevVolume
+  }
+  IDE --> DevDB : JDBC / localhost:5432
+  DevDB -- DevVolume
+}
+
+cloud "GitHub" as GH {
+  artifact "smartmeal-backend" as Repo
+  artifact "GitHub Actions\nBuild und Tests" as CI
+}
+IDE --> Repo : Git push / pull
+Repo --> CI : CI
+
+node "Homelab / Proxmox" as Lab {
+  node "Linux-VM / CT (geplant)" as Host {
+    node "Docker Compose" {
+      node "Backend-Container" {
+        artifact "SmartMeal Spring Boot\nREST API" as API
+      }
+      node "Datenbank-Container" {
+        database "PostgreSQL 17" as DB
+        storage "postgres_data" as Volume
+      }
+      API --> DB : JDBC / internes Netzwerk
+      DB -- Volume : persistente Daten
+    }
+    artifact "Server-Konfiguration / Secrets\n.env (nicht in Git)" as Env
+    Env ..> API
+    Env ..> DB
+  }
+  node "Lokale KI (geplant)" {
+    artifact "Ollama / lokales Modell" as AI
+  }
+  node "Home Assistant (geplant)" {
+    artifact "Shopping-List-Integration" as HA
+  }
+}
+
+cloud "Externe Datenquellen\n(geplante Integrationen)" as External {
+  artifact "Open Food Facts" as OFF
+  artifact "Österreichische Preisdaten" as Prices
+}
+
+App --> API : REST / HTTPS\nLAN oder VPN
+HA --> API : REST / Einkaufslisten\nAuthentifizierung
+API --> AI : lokale HTTP-API
+API --> OFF : HTTPS
+API --> Prices : HTTPS
+CI ..> API : späteres Deployment
+
+legend bottom
+  Lokal bestätigt: Java/Gradle, Colima, PostgreSQL, Git.
+  Serveraufteilung, Flutter, KI und HA: Zielarchitektur.
+  Vor externem Zugriff Authentifizierung und TLS einrichten.
+  Datenbank nicht ins Internet veröffentlichen.
+endlegend
+@enduml
