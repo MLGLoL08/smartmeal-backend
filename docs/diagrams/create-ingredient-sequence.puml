@@ -1,0 +1,46 @@
+@startuml
+title SmartMeal | Zutat erstellen (geplanter Ablauf)
+skinparam shadowing false
+autonumber
+actor "Flutter-App" as App
+participant IngredientController as C
+participant IngredientService as S
+participant IngredientMapper as M
+participant IngredientRepository as R
+database PostgreSQL as DB
+
+App -> C : POST /api/ingredients\nJSON (name, category, defaultUnit, aliases)
+activate C
+C -> C : JSON -> CreateIngredientRequest\n@Valid
+alt Ungültiger Request
+  C --> App : 400 Bad Request
+else Gültiger Request
+  C -> S : createIngredient(request)
+  activate S
+  note right of S : @Transactional
+  S -> M : toEntity(request)
+  M --> S : Ingredient ohne ID
+  S -> R : saveAndFlush(ingredient)
+  R -> DB : INSERT INTO ingredients (...)
+  alt Name bereits vorhanden (UNIQUE)
+    DB --> R : Constraint-Verletzung
+    R --> S : DataIntegrityViolationException
+    S --> C : Konflikt (Rollback)
+    C --> App : 409 Conflict
+  else Erfolgreich gespeichert
+    DB --> R : Generierte ID
+    R --> S : Gespeicherte Entity
+    S -> M : toResponse(savedIngredient)
+    M --> S : IngredientResponse (inkl. ID)
+    S --> C : IngredientResponse (Transaktion erfolgreich)
+    C --> App : 201 Created + JSON
+  end
+  deactivate S
+end
+deactivate C
+
+note over C, S
+  Zielablauf: Fehlercodes und Exception Handler
+  sind noch zu implementieren.
+end note
+@enduml

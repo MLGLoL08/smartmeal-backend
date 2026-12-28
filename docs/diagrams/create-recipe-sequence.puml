@@ -1,0 +1,81 @@
+@startuml
+title SmartMeal | Rezept erstellen (geplanter Ablauf)
+skinparam shadowing false
+autonumber
+actor "Flutter-App" as App
+participant RecipeController as C
+participant RecipeService as S
+participant RecipeMapper as M
+participant IngredientRepository as IR
+participant RecipeIngredientMapper as IM
+participant RecipeStepMapper as SM
+participant "Recipe (Entity)" as R
+participant RecipeRepository as RR
+database PostgreSQL as DB
+
+App -> C : POST /api/recipes\nJSON
+activate C
+C -> C : JSON -> CreateRecipeRequest\n@Valid (inkl. Listen)
+alt Ungültige Eingabe
+  C --> App : 400 Bad Request
+else Gültiger Request
+  C -> S : createRecipe(request)
+  activate S
+  note right of S
+    @Transactional
+    Ein Rezept mit allen Bestandteilen
+    wird atomar gespeichert.
+  end note
+  S -> S : Schrittnummern auf Duplikate prüfen
+  alt Doppelte Schrittnummern
+    S --> C : Validierungsfehler
+    C --> App : 400 Bad Request
+  else Eindeutige Schrittnummern
+    S -> M : toEntity(request)
+    M --> S : Recipe (ohne Kinder, ohne ID)
+    loop Jede RecipeIngredientRequest
+      S -> IR : findById(ingredientId)
+      IR -> DB : SELECT ingredient
+      DB --> IR : Ergebnis
+      IR --> S : Optional<Ingredient>
+      alt Zutat nicht vorhanden
+        break Erstellung abbrechen
+          S --> C : Zutat nicht gefunden
+          C --> App : 404 Not Found
+        end
+      else Zutat vorhanden
+        S -> IM : toEntity(ingredientRequest)
+        IM --> S : RecipeIngredient
+        S -> S : recipeIngredient.setIngredient(ingredient)
+        S -> R : addIngredient(recipeIngredient)
+        R -> R : Liste + setRecipe(this)
+      end
+    end
+    loop Jeder RecipeStepRequest
+      S -> SM : toEntity(stepRequest)
+      SM --> S : RecipeStep
+      S -> R : addStep(step)
+      R -> R : Liste + setRecipe(this)
+    end
+    S -> RR : saveAndFlush(recipe)
+    RR -> DB : INSERT recipes + Kinder (Cascade)
+    DB --> RR : Generierte IDs
+    RR --> S : Gespeichertes Rezept
+    S -> M : toResponse(savedRecipe)
+    M -> IM : toResponse(recipeIngredient) je Zutat
+    IM --> M : RecipeIngredientResponse
+    M -> SM : toResponse(step) je Schritt
+    SM --> M : RecipeStepResponse
+    M --> S : RecipeResponse
+    S --> C : RecipeResponse (Transaktion erfolgreich)
+    C --> App : 201 Created + JSON
+  end
+  deactivate S
+end
+deactivate C
+
+note over C, S
+  Vorgeschlagene Endpunkte und HTTP-Fehlercodes.
+  Ein späterer Exception Handler setzt fachliche Fehler in HTTP-Antworten um.
+end note
+@enduml
