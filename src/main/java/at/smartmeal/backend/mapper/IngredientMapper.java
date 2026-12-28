@@ -18,5 +18,6 @@ public interface IngredientMapper {
     void updateEntity(CreateIngredientRequest request,
                       @MappingTarget Ingredient ingredient);
 
+    @Mapping(source = "defaultUnit", target = "unit")
     IngredientResponse toResponse(Ingredient ingredient);
 }

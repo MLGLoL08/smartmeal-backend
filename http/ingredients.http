@@ -1,0 +1,52 @@
+@baseUrl = http://localhost:8080/api/ingredients
+@ingredientId = 1
+
+### Zutat erstellen
+POST {{baseUrl}}
+Content-Type: application/json
+
+{
+  "name": "Paradeiser",
+  "category": "Gemüse",
+  "defaultUnit": "G",
+  "aliases": ["Tomate"]
+}
+
+### Alle Zutaten abrufen
+GET {{baseUrl}}
+
+### Einzelne Zutat abrufen
+GET {{baseUrl}}/{{ingredientId}}
+
+### Nach Namen suchen
+GET {{baseUrl}}/search?query=Erdapfel
+
+### Nach Alias suchen
+GET {{baseUrl}}/search?query=Kartoffel
+
+### Zutat bearbeiten
+PUT {{baseUrl}}/{{ingredientId}}
+Content-Type: application/json
+
+{
+  "name": "Erdapfel",
+  "category": "Gemüse",
+  "defaultUnit": "KG",
+  "aliases": ["Kartoffel", "Kartoffeln"]
+}
+
+### Doppelte Zutat erstellen (Fehlertest)
+POST {{baseUrl}}
+Content-Type: application/json
+
+{
+  "name": "Erdapfel",
+  "defaultUnit": "G",
+  "aliases": []
+}
+
+### Zutat löschen
+DELETE {{baseUrl}}/{{ingredientId}}
+
+### Gelöschte Zutat abrufen (Fehlertest)
+GET {{baseUrl}}/{{ingredientId}}

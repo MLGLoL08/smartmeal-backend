@@ -1,0 +1,169 @@
+@baseUrl = http://localhost:8080
+@ingredientId = 2
+@recipeId = 0
+
+# Vor dem Erstellen: ingredientId durch eine vorhandene Zutaten-ID ersetzen.
+# Nach erfolgreichem POST: recipeId durch die ID aus der Antwort ersetzen.
+# DELETE nur mit der ID des eigens erstellten Testrezepts ausführen.
+
+### Vorhandene Zutaten abrufen
+GET {{baseUrl}}/api/ingredients
+
+### Rezept erstellen (201 Created)
+POST {{baseUrl}}/api/recipes
+Content-Type: application/json
+
+{
+  "title": "SmartMeal Testrezept",
+  "description": "Test der Rezeptverwaltung.",
+  "servings": 2,
+  "preparationTimeMinutes": 5,
+  "cookingTimeMinutes": 0,
+  "visibility": "PRIVATE",
+  "ingredients": [
+    {
+      "ingredientId": {{ingredientId}},
+      "amount": 200,
+      "unit": "G",
+      "optional": false,
+      "preparationNote": "Abwiegen"
+    }
+  ],
+  "steps": [
+    {
+      "stepNumber": 1,
+      "instruction": "Zutat abwiegen.",
+      "durationSeconds": 60
+    },
+    {
+      "stepNumber": 2,
+      "instruction": "Zutat bereitstellen.",
+      "durationSeconds": 30
+    }
+  ]
+}
+
+### Alle Rezepte abrufen (200 OK)
+GET {{baseUrl}}/api/recipes
+
+### Einzelnes Rezept abrufen (200 OK)
+GET {{baseUrl}}/api/recipes/{{recipeId}}
+
+### Rezepte suchen (200 OK)
+GET {{baseUrl}}/api/recipes/search?query=Testrezept
+
+### Rezept bearbeiten (200 OK)
+PUT {{baseUrl}}/api/recipes/{{recipeId}}
+Content-Type: application/json
+
+{
+  "title": "SmartMeal Testrezept",
+  "description": "Aktualisiertes Testrezept.",
+  "servings": 4,
+  "preparationTimeMinutes": 10,
+  "cookingTimeMinutes": 0,
+  "visibility": "PRIVATE",
+  "ingredients": [
+    {
+      "ingredientId": {{ingredientId}},
+      "amount": 400,
+      "unit": "G",
+      "optional": false,
+      "preparationNote": "Abwiegen"
+    }
+  ],
+  "steps": [
+    {
+      "stepNumber": 1,
+      "instruction": "Doppelte Menge abwiegen.",
+      "durationSeconds": 90
+    },
+    {
+      "stepNumber": 2,
+      "instruction": "Zutat bereitstellen.",
+      "durationSeconds": 45
+    }
+  ]
+}
+
+### Änderungen kontrollieren (200 OK)
+GET {{baseUrl}}/api/recipes/{{recipeId}}
+
+### Duplikat erstellen (erwartet: 409 Conflict)
+POST {{baseUrl}}/api/recipes
+Content-Type: application/json
+
+{
+  "title": "SmartMeal Testrezept",
+  "servings": 2,
+  "visibility": "PRIVATE",
+  "ingredients": [
+    {
+      "ingredientId": {{ingredientId}},
+      "amount": 200,
+      "unit": "G"
+    }
+  ],
+  "steps": [
+    {
+      "stepNumber": 1,
+      "instruction": "Zutat abwiegen."
+    }
+  ]
+}
+
+### Doppelte Schrittnummern testen (erwartet: 409 Conflict)
+POST {{baseUrl}}/api/recipes
+Content-Type: application/json
+
+{
+  "title": "SmartMeal Testrezept mit doppelten Schritten",
+  "servings": 2,
+  "visibility": "PRIVATE",
+  "ingredients": [
+    {
+      "ingredientId": {{ingredientId}},
+      "amount": 200,
+      "unit": "G"
+    }
+  ],
+  "steps": [
+    {
+      "stepNumber": 1,
+      "instruction": "Zutat abwiegen."
+    },
+    {
+      "stepNumber": 1,
+      "instruction": "Zutat bereitstellen."
+    }
+  ]
+}
+
+### Ungültige Portionen testen (400 Bad Request)
+POST {{baseUrl}}/api/recipes
+Content-Type: application/json
+
+{
+  "title": "SmartMeal Testrezept mit null Portionen",
+  "servings": 0,
+  "visibility": "PRIVATE",
+  "ingredients": [
+    {
+      "ingredientId": {{ingredientId}},
+      "amount": 200,
+      "unit": "G"
+    }
+  ],
+  "steps": [
+    {
+      "stepNumber": 1,
+      "instruction": "Zutat abwiegen."
+    }
+  ]
+}
+
+### Testrezept löschen (204 No Content)
+DELETE {{baseUrl}}/api/recipes/{{recipeId}}
+
+### Gelöschtes Rezept abrufen (404 Not Found)
+GET {{baseUrl}}/api/recipes/{{recipeId}}
